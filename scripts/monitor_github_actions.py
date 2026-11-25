@@ -25,18 +25,8 @@ class WorkflowCheck:
 
 
 CHECKS: tuple[WorkflowCheck, ...] = (
-    WorkflowCheck(
-        workflow_name="Daily Funnel Report",
-        workflow_file="daily_funnel_report.yml",
-        required_steps=(
-            "Budapest 06:30 guard",
-            "Run daily report",
-            "Upload reports to OneDrive",
-            "Upload report artifacts",
-        ),
-        required_artifact="daily-funnel-report",
-        max_age_hours=36,
-    ),
+    # Daily funnel data freshness is monitored separately in AI Brain (Make 7980654 / Supabase).
+    # The retired GitHub daily report is no longer a required scheduled workflow.
     WorkflowCheck(
         workflow_name="Weekly GHL Funnel Report",
         workflow_file="weekly_funnel_report.yml",
