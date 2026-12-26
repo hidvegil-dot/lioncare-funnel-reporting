@@ -1,0 +1,48 @@
+name: New GHL connection check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/new_ghl_connection_check.yml'
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify configured account (read only)
+        env:
+          CHECK_KEY: ${{ secrets.LIONCARE_GHL_API_KEY }}
+          CHECK_LOCATION: ${{ secrets.LIONCARE_GHL_LOCATION_ID }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.request, urllib.error
+          token = os.environ.get("CHECK_KEY", "")
+          location = os.environ.get("CHECK_LOCATION", "")
+          if not token or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", location):
+              sys.exit("Missing or invalid connection configuration")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          req = urllib.request.Request(
+              "https://services.leadconnectorhq.com/locations/" + location,
+              headers={"Authorization": "Bearer " + token,
+                       "Version": "2021-07-28", "Accept": "application/json"},
+              method="GET")
+          try:
+              with opener.open(req, timeout=15) as result:
+                  data = json.loads(result.read(1048576))
+              if data.get("location", {}).get("id") != location:
+                  sys.exit("Account identity mismatch")
+          except urllib.error.HTTPError as error:
+              sys.exit("API returned HTTP " + str(error.code))
+          except Exception:
+              sys.exit("Connection check failed")
+          print("Account identity verified; read-only API check succeeded.")
+          PY
