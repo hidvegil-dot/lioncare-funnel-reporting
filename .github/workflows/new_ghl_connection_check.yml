@@ -18,14 +18,21 @@ jobs:
         env:
           CHECK_KEY: ${{ secrets.LIONCARE_GHL_API_KEY }}
           CHECK_LOCATION: ${{ secrets.LIONCARE_GHL_LOCATION_ID }}
+          CHECK_SHA256: ${{ secrets.LIONCARE_GHL_EXPECTED_SHA256 }}
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, os, re, sys, urllib.request, urllib.error
-          token = os.environ.get("CHECK_KEY", "")
+          import hashlib, hmac, json, os, re, sys, urllib.request, urllib.error
+          token = os.environ.get("CHECK_KEY", "").strip()
           location = os.environ.get("CHECK_LOCATION", "")
           if not token or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", location):
               sys.exit("Missing or invalid connection configuration")
+          expected = os.environ.get("CHECK_SHA256", "")
+          if not re.fullmatch(r"[a-f0-9]{64}", expected):
+              sys.exit("Verification fingerprint missing")
+          if not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), expected):
+              sys.exit("Stored credential does not match verified fingerprint")
+          print("Stored credential fingerprint matches.")
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, *args, **kwargs):
                   return None
@@ -33,7 +40,7 @@ jobs:
           req = urllib.request.Request(
               "https://services.leadconnectorhq.com/locations/" + location,
               headers={"Authorization": "Bearer " + token,
-                       "Version": "2021-07-28", "Accept": "application/json"},
+                       "Version": "2021-07-28", "Accept": "application/json", "User-Agent": "LionCare-GHL-Health/1.0"},
               method="GET")
           try:
               with opener.open(req, timeout=15) as result:
@@ -41,7 +48,16 @@ jobs:
               if data.get("location", {}).get("id") != location:
                   sys.exit("Account identity mismatch")
           except urllib.error.HTTPError as error:
-              sys.exit("API returned HTTP " + str(error.code))
+              body = error.read(8192).decode("utf-8", "replace").lower()
+              if "cloudflare" in body or "cf-chl" in body or "just a moment" in body:
+                  category = "edge security challenge"
+              elif "location" in body and ("permission" in body or "access" in body or "authoriz" in body):
+                  category = "location authorization"
+              elif "token" in body and ("invalid" in body or "expired" in body):
+                  category = "token rejected"
+              else:
+                  category = "provider access denial"
+              sys.exit("API returned HTTP " + str(error.code) + " (" + category + ")")
           except Exception:
               sys.exit("Connection check failed")
           print("Account identity verified; read-only API check succeeded.")
